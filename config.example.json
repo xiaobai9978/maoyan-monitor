@@ -1,0 +1,17 @@
+﻿{
+  "cinema_url": "https://www.maoyan.com/cinema/181?poi=1436410",
+  "cinema_name": "中国电影博物馆",
+  "movie_keyword": "蜘蛛侠：崭新之日",
+  "target_dates": ["2026-08-03", "2026-08-04", "2026-08-05"],
+  "check_interval_seconds": 300,
+  "jitter_seconds": 60,
+  "email": {
+    "enabled": true,
+    "smtp_server": "smtp.example.com",
+    "smtp_port": 465,
+    "use_ssl": true,
+    "sender_email": "you@example.com",
+    "sender_password": "你的邮箱密码或授权码",
+    "recipient_email": "you@example.com"
+  }
+}

@@ -1,0 +1,11 @@
+﻿# 运行产物
+monitor.log
+state.json
+*.log
+
+# 含敏感信息的实际配置（密码），不入库
+config.json
+
+# .NET 编译输出
+bin/
+obj/
