@@ -408,11 +408,12 @@ namespace MaoyanMonitor
             else
             {
                 var st = MonitorState.Load();
+                st.notify_count = 0;
                 st.notified = false;
                 st.error_notified = false;
                 st.Save();
             }
-            AppendLog("通知状态已重置，发现排片时将重新发送通知");
+            AppendLog("通知状态已重置，发现排片时将重新发送（最多 3 封）");
         }
 
         private void BtnTest_Click(object sender, EventArgs e)

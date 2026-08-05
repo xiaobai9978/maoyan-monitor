@@ -12,9 +12,14 @@ namespace MaoyanMonitor
     /// <summary>运行时状态（持久化到 state.json，避免重启后重复通知）</summary>
     public class MonitorState
     {
+        /// <summary>已发送的通知邮件数（达到 3 封后停止发送）</summary>
+        public int notify_count { get; set; }
         public bool notified { get; set; }
         public bool error_notified { get; set; }
         public string last_check { get; set; }
+
+        /// <summary>最多连续发送的通知邮件数</summary>
+        public const int MaxNotifyCount = 3;
 
         public static string StatePath
         {
@@ -29,7 +34,16 @@ namespace MaoyanMonitor
                 {
                     var ser = new JavaScriptSerializer();
                     var s = ser.Deserialize<MonitorState>(File.ReadAllText(StatePath));
-                    if (s != null) return s;
+                    if (s != null)
+                    {
+                        // 兼容旧版 state.json：旧版只有 notified 字段，
+                        // notified=true 表示已发过 1 封，按 1 封计
+                        if (s.notify_count <= 0 && s.notified)
+                            s.notify_count = 1;
+                        if (s.notify_count > 0)
+                            s.notified = true;
+                        return s;
+                    }
                 }
             }
             catch { }
@@ -112,11 +126,12 @@ namespace MaoyanMonitor
             if (_client != null) { _client.Dispose(); _client = null; }
         }
 
-        /// <summary>重置"已通知"状态，允许再次触发通知</summary>
+        /// <summary>重置"已通知"状态，允许再次发送（最多再发 3 封）</summary>
         public void ResetNotified()
         {
             if (_state != null)
             {
+                _state.notify_count = 0;
                 _state.notified = false;
                 _state.error_notified = false;
                 _state.Save();
@@ -147,7 +162,7 @@ namespace MaoyanMonitor
                         _state.error_notified = false;
                         Status("已发现排片!", false);
 
-                        if (!_state.notified)
+                        if (_state.notify_count < MonitorState.MaxNotifyCount)
                         {
                             string subject = "【有票了】" + _config.cinema_name + " - " +
                                              _config.movie_keyword + " 目标日期有排片!";
@@ -156,15 +171,23 @@ namespace MaoyanMonitor
                                 "<p><b>影院:</b> " + _config.cinema_name + "</p>" +
                                 "<p><b>电影:</b> " + _config.movie_keyword + "</p>" +
                                 "<p><b>时间:</b> " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "</p>" +
+                                "<p><b>通知:</b> 第 " + (_state.notify_count + 1) + "/" +
+                                MonitorState.MaxNotifyCount + " 封</p>" +
                                 "<hr><h3>详情:</h3>" +
                                 "<pre style='white-space:pre-wrap;'>" + result.Detail + "</pre>" +
                                 "<hr><p><a href='" + _config.cinema_url + "'>前往猫眼购票</a></p>";
                             bool ok = EmailSender.Send(_config.email, subject, body, Log);
                             if (ok)
                             {
+                                _state.notify_count++;
                                 _state.notified = true;
                                 _state.Save();
-                                Log("通知已发送，不再重复");
+                                if (_state.notify_count >= MonitorState.MaxNotifyCount)
+                                    Log("第 " + _state.notify_count + " 封通知已发送，共 " +
+                                        MonitorState.MaxNotifyCount + " 封，停止发送");
+                                else
+                                    Log("第 " + _state.notify_count + "/" +
+                                        MonitorState.MaxNotifyCount + " 封通知已发送");
                             }
                             else
                             {
@@ -173,7 +196,7 @@ namespace MaoyanMonitor
                         }
                         else
                         {
-                            Log("已通知过，跳过");
+                            Log("已发送 " + MonitorState.MaxNotifyCount + " 封通知，停止发送");
                         }
                         var foundHandler = OnFound;
                         if (foundHandler != null) foundHandler(result.Detail);

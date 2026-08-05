@@ -47,26 +47,58 @@ namespace MaoyanMonitor
                 return new CheckResult(false, "页面不包含 '" + movieKeyword + "'（可能尚未排入影院）");
             }
 
+            // 查找目标电影的排片区块（movie-name 标题所在的 show-list 区块）
+            // 注意：不能用 html.IndexOf(movieKeyword) 定位——页面顶部海报条的 img alt
+            // 也包含电影名，会导致定位到别的电影的排片区块
+            string region = ExtractMovieRegion(html, movieKeyword);
+            if (region == null)
+            {
+                return new CheckResult(false,
+                    "'" + movieKeyword + "' 不在影院排片列表中（可能尚未排入）");
+            }
+
             // 将目标日期转为页面格式 "M月D"（如 "8月8"）
             var targetMd = new HashSet<string>();
             foreach (var d in targetDates)
                 targetMd.Add(d.Month + "月" + d.Day);
 
-            // 查找目标电影的排片区块并匹配日期
-            var found = ExtractShowtimesForDates(html, movieKeyword, targetMd);
+            // 在该电影自己的区块中匹配日期
+            var found = ExtractShowtimesForDates(region, targetMd);
             if (found.Count > 0)
             {
                 return new CheckResult(true, string.Join("\n\n", found));
             }
 
             // 未匹配：列出当前可用日期
-            var available = ExtractAvailableDates(html, movieKeyword);
+            var available = ExtractAvailableDates(region);
             if (available.Count > 0)
             {
                 return new CheckResult(false,
                     "有排片但非目标日期(当前: " + string.Join(", ", available) + ")");
             }
             return new CheckResult(false, "电影在列表中但无任何排片日期");
+        }
+
+        /// <summary>
+        /// 定位目标电影的排片区块：遍历所有 movie-name 标题，找到名称包含关键字的那个，
+        /// 返回从该标题到下一个电影标题之间的 HTML（即该电影完整的 show-list 区块）。
+        /// </summary>
+        private static string ExtractMovieRegion(string html, string movieKeyword)
+        {
+            var matches = Regex.Matches(html,
+                "<h2 class=\"movie-name\"[^>]*>(.*?)</h2>", RegexOptions.Singleline);
+            for (int i = 0; i < matches.Count; i++)
+            {
+                string name = StripTags(matches[i].Groups[1].Value).Trim();
+                if (!name.Contains(movieKeyword)) continue;
+
+                int start = matches[i].Index;
+                int end = (i + 1 < matches.Count)
+                    ? matches[i + 1].Index
+                    : Math.Min(html.Length, start + 50000);
+                return html.Substring(start, end - start);
+            }
+            return null;
         }
 
         /// <summary>解析影院名称（页面 <h1> 标签，回退到 <title>）</summary>
@@ -102,14 +134,10 @@ namespace MaoyanMonitor
             return movies;
         }
 
-        /// <summary>提取目标电影当前有哪些排片日期标签</summary>
-        private static List<string> ExtractAvailableDates(string html, string movieKeyword)
+        /// <summary>提取目标电影当前有哪些排片日期标签（region 已是该电影自己的区块）</summary>
+        private static List<string> ExtractAvailableDates(string region)
         {
             var dates = new List<string>();
-            int movieIdx = html.IndexOf(movieKeyword, StringComparison.Ordinal);
-            if (movieIdx < 0) return dates;
-
-            string region = Substring(html, movieIdx, 10000);
             var dateSection = Regex.Match(region, "class=\"show-date\">(.*?)</div>", RegexOptions.Singleline);
             if (!dateSection.Success) return dates;
 
@@ -123,15 +151,10 @@ namespace MaoyanMonitor
             return dates;
         }
 
-        /// <summary>检查 date-item 是否包含目标日期，有则提取场次详情</summary>
-        private static List<string> ExtractShowtimesForDates(string html, string movieKeyword, HashSet<string> targetMd)
+        /// <summary>检查 date-item 是否包含目标日期，有则提取场次详情（region 已是该电影自己的区块）</summary>
+        private static List<string> ExtractShowtimesForDates(string region, HashSet<string> targetMd)
         {
             var found = new List<string>();
-            int movieIdx = html.IndexOf(movieKeyword, StringComparison.Ordinal);
-            if (movieIdx < 0) return found;
-
-            string region = Substring(html, movieIdx, 15000);
-
             var dateSection = Regex.Match(region, "class=\"show-date\">(.*?)</div>", RegexOptions.Singleline);
             if (!dateSection.Success) return found;
 
@@ -192,14 +215,6 @@ namespace MaoyanMonitor
         private static string StripTags(string html)
         {
             return Regex.Replace(html, "<[^>]+>", "");
-        }
-
-        /// <summary>安全截取子串</summary>
-        private static string Substring(string s, int start, int length)
-        {
-            if (start >= s.Length) return "";
-            int len = Math.Min(length, s.Length - start);
-            return s.Substring(start, len);
         }
     }
 }
